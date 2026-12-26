@@ -1,69 +1,51 @@
 # Lexora AI
 
-**Live:** https://lexora--ai.vercel.app
+[Open Lexora AI](https://lexora--ai.vercel.app) · [Run locally](#run-locally) · [Pipeline](#pipeline)
 
-Student pastes an essay -> Lexora AI flags mistakes with exact quotes -> generates personalized practice questions from those mistakes.
-Teachers can batch-submit a whole class and query the aggregated mistake patterns in plain English.
+Lexora gives students feedback on an essay and generates practice questions from the mistakes it finds. Teachers can submit **2–10 essays** together, compare recurring problems and ask questions about the class.
 
----
+Built with Next.js 15 (App Router), React 19, TypeScript, Supabase Postgres, Groq and Zod.
 
-## Stack
-Next.js 15 (App Router) · React 19 · TypeScript · PostgreSQL (Supabase) · Groq
+## Run locally
 
----
+Use Node.js with npm, a Groq API key and a Supabase project for development.
+
+1. Install dependencies and copy the environment template.
+
+   ```bash
+   npm ci
+   cp .env.example .env.local
+   ```
+
+2. Apply [0001_init.sql](supabase/migrations/0001_init.sql), then [0002_class_mode.sql](supabase/migrations/0002_class_mode.sql) in the Supabase SQL editor.
+3. Set `GROQ_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`. Keep these values server-side. The [database client](lib/server/db/client.ts) falls back to `SUPABASE_ANON_KEY` only if the service role variable is absent. An empty string does not trigger that fallback.
+4. Run `npm run dev` and open [localhost:3000](http://localhost:3000). Try a fictional essay of **50–5,000 words**. For a class batch, open [the class page](http://localhost:3000/class).
+
+Run `npm run check` for TypeScript and `npm run build` for a production build. The [Groq client](lib/server/ai/client.ts) defaults to `openai/gpt-oss-20b` and supports a `GROQ_MODEL` override.
 
 ## Pipeline
 
-```
-essay text
-  → [Stage 1] grade + extract mistakes  (1 Groq call)
-  → [Stage 2] group by category + generate questions  (1 batched Groq call)
-  → persist in one DB transaction
-  → results page → practice page
-  → [Stage 3] grade short-response answers on demand  (1 Groq call per answer)
-  → [Stage 4] answer free-text questions over aggregated class data
-```
-
-Grammar categories → MCQ. Structure/argument categories → short written response. This routing is deterministic in application code — the model never decides it.
-
----
-
-## Architecture Design
+| Stage | When it runs | Result |
+| --- | --- | --- |
+| [1. Feedback](lib/server/ai/stage1-grade.ts) | For each valid essay | Overall feedback and categorized mistakes with excerpts |
+| [2. Practice](lib/server/ai/stage2-questions.ts) | When at least one mistake survives validation | A single batched request for one or two questions per category |
+| [3. Answers](app/submissions/[id]/practice/actions.ts) | When a student answers | The server checks multiple choice against the stored key and asks Groq to review short responses. |
+| [4. Class queries](lib/server/ai/stage4-class-query.ts) | When a teacher asks a question | A response based on aggregated counts, example excerpts and student summaries |
 
 ![Architecture](./public/asset/architecture.svg)
 
----
+### How feedback becomes practice
 
-## Decisions worth explaining
+The app maps [eight mistake categories](lib/types/db.ts) to question types. Grammar issues lead to multiple choice. Structure and argument issues lead to short responses. For example, three comma splices form a single group in the practice prompt.
 
-**One call per stage, not one big prompt.** A single prompt doing everything produces unreliable structured output. Splitting gives each call a narrow schema, isolated failures, and easier prompt tuning.
+[Zod schemas](lib/server/ai/schemas.ts) validate the response structure. Stage 1 drops unknown categories but keeps non-verbatim excerpts with a warning. Stage 2 filters invalid questions and rejects an entirely unusable question set. Students should compare feedback with the original essay.
 
-**Zod at every AI boundary.** Groq's `json_object` mode is not schema-validated. Every response is `unknown` until it passes `.safeParse()`. Types are inferred from schemas with `z.infer<>` — no hand-written parallel types that can drift.
+### Persistence and sessions
 
-**Fixed 8-category enum.** Categories live as a Postgres check constraint, a TS literal union, and an explicit prompt instruction simultaneously. Makes aggregation trivial and rules out schema drift. Tradeoff: a real mistake outside the 8 goes unflagged.
+The [submission pipeline](lib/server/ai/pipeline.ts) creates a pending row, runs the feedback and practice stages, then writes mistakes, questions and the final status in separate database requests. On failure it attempts to mark the submission as failed. Earlier writes can remain. Class mode runs the per-essay pipelines concurrently.
 
-**Questions grouped by category, not per mistake instance.** Three comma splices → 1-2 representative questions, not 3 identical ones. Grouping is pure app logic before Stage 2.
+[Middleware](middleware.ts) creates or validates an anonymous session UUID and forwards it to the current request. [Database queries](lib/server/db/queries.ts) use that session to scope access. The practice page withholds answer notes and the answer key for unanswered questions.
 
-**Feedback not a grade.** Lexora AI gives formative feedback; final grading remains a human decision both pedagogically and, in some jurisdictions, legally.
+## Scope
 
-**Client components receive narrowed views, never database rows.** Props passed to a client component are serialized into the RSC payload and are readable in page source. `PracticeQuestionView` exists so `model_answer_notes` never crosses the boundary, and an unanswered question does not carry its own answer key.
-
-**Grading reads from the database, not the request.** Both practice actions look the question up by id server-side rather than trusting posted values, so correctness is never a client-supplied claim.
-
-**Session ids are validated, not just present.** The id goes straight into Postgres `uuid` columns, so a malformed cookie is replaced rather than passed through.
-
----
-
-## Problems hit
-
-- `llama-3.3-70b-versatile` doesn't support `json_schema` mode, only `json_object` — so Zod is the actual validation gate, not the API
-- Supabase typed client silently degrades to `never` with `interface` row types — fixed by switching to `type` aliases
-- Stage 1 occasionally returns hallucinated category names — dropped server-side before DB insert, never crash the pipeline
-- Model sometimes paraphrases instead of exact-quoting — logged, not fatal
-- A `'use server'` module turns **every** export into a server-action reference, so an exported `const` arrives on the client as a function. Initial form-state objects therefore live in their own modules (`*-state.ts`), not alongside the actions.
-- A cookie set on a middleware *response* is not visible to the same request's Server Components, so the session id is also forwarded on a request header.
-
----
-
-## Not here (deliberately)
-File upload · Auth · Rate limiting · Numeric grades
+The app provides formative feedback without numeric grades. It accepts pasted text and uses anonymous browser sessions. Essays are stored in Supabase and sent to Groq for processing. Use sample text for demos.
