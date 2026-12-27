@@ -4,20 +4,14 @@ import { useActionState, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { submitEssayAction } from '@/app/actions';
 import { initialEssayFormState } from '@/app/essay-form-state';
+import { countWords, MAX_WORD_COUNT, MIN_WORD_COUNT } from '@/lib/essay';
 import styles from './EssayComposer.module.css';
 
-const MIN_WORDS = 50;
-const MAX_WORDS = 5000;
 const PHASE_SWITCH_MS = 3500;
 
 // Fixed locale: this component also renders on the server, and a locale-dependent
 // separator would differ between the two passes and trip hydration.
 const numberFormat = new Intl.NumberFormat('en-US');
-
-function countWords(text: string): number {
-	const trimmed = text.trim();
-	return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
-}
 
 export default function EssayComposer() {
 	const [state, formAction, isPending] = useActionState(submitEssayAction, initialEssayFormState);
@@ -36,15 +30,15 @@ export default function EssayComposer() {
 	}, [isPending]);
 
 	const wordCount = countWords(essayText);
-	const isTooShort = wordCount > 0 && wordCount < MIN_WORDS;
-	const isTooLong = wordCount > MAX_WORDS;
-	const canSubmit = wordCount >= MIN_WORDS && wordCount <= MAX_WORDS && !isPending;
+	const isTooShort = wordCount > 0 && wordCount < MIN_WORD_COUNT;
+	const isTooLong = wordCount > MAX_WORD_COUNT;
+	const canSubmit = wordCount >= MIN_WORD_COUNT && wordCount <= MAX_WORD_COUNT && !isPending;
 	const progressWidth = !isPending ? '0%' : loadingPhase === 'grading' ? '45%' : '90%';
 
 	const wordCountClass = [
 		styles.wordCount,
 		isTooShort || isTooLong ? styles.warn : '',
-		wordCount >= MIN_WORDS && !isTooLong ? styles.ok : ''
+		wordCount >= MIN_WORD_COUNT && !isTooLong ? styles.ok : ''
 	]
 		.filter(Boolean)
 		.join(' ');
@@ -104,10 +98,10 @@ export default function EssayComposer() {
 						<span className={wordCountClass}>
 							{numberFormat.format(wordCount)}
 							{' '}/{' '}
-							{numberFormat.format(MAX_WORDS)} words
+							{numberFormat.format(MAX_WORD_COUNT)} words
 						</span>
 						{isTooShort && (
-							<span className={styles.countHint}>Need at least {MIN_WORDS} words</span>
+							<span className={styles.countHint}>Need at least {MIN_WORD_COUNT} words</span>
 						)}
 						{isTooLong && (
 							<span className={`${styles.countHint} ${styles.warn}`}>

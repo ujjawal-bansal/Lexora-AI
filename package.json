@@ -7,7 +7,7 @@
 		"build": "next build",
 		"start": "next start",
 		"check": "tsc --noEmit",
-		"db:seed": "tsx supabase/seed/seed.ts",
+		"db:seed": "node --import tsx supabase/seed/seed.ts",
 		"test": "node --conditions=react-server --import tsx --test tests/*.test.ts"
 	},
 	"dependencies": {
