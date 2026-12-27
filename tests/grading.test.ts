@@ -7,10 +7,11 @@ import { gradeMultipleChoiceAnswer, runStage3GradeAnswer } from '@/lib/server/ai
 import { runClassQuery } from '@/lib/server/ai/stage4-class-query';
 import { MISTAKE_CATEGORIES } from '@/lib/types/db';
 
-const excerpt = 'Birds fly, fish swim.';
+const excerpt = 'Birds fly fish swim.';
 const essayText = excerpt + '\n\nThe café’s  lights flicker. ' + 'More details. '.repeat(24);
 const feedback = 'Review your sentence boundaries.';
-const valid = { category: 'comma_splice', quote: excerpt, explanation: 'Join the clauses.' } as const;
+const valid = { category: 'run_on_sentence', quote: excerpt, explanation: 'Separate the clauses.' } as const;
+const splice = { category: 'comma_splice', quote: 'Birds fly, fish swim.', explanation: 'Fix the comma splice.' } as const;
 const mcq = {
 	question_type: 'multiple_choice',
 	prompt: 'Which punctuation separates these clauses?',
@@ -65,7 +66,7 @@ test('retains verbatim Unicode, repeated spaces and newlines across all eight ca
 });
 
 test('rejects paraphrases, case, punctuation and spacing changes without modifying valid siblings', async () => {
-	const altered = ['Fish can swim.', 'birds fly, fish swim.', 'Birds fly, fish swim!', 'café’s lights'];
+	const altered = ['Fish can swim.', 'birds fly fish swim.', 'Birds fly fish swim!', 'café’s lights'];
 	replies.push(grade(...altered.map((quote) => ({ ...valid, quote })), valid, { ...valid, category: 'other' }));
 	assert.deepEqual((await runStage1Grade(essayText)).mistakes, [valid]);
 });
@@ -147,6 +148,35 @@ test('authentication errors do not repeat the request or expose provider details
 	assert.doesNotMatch(JSON.stringify([result, writes.at(-1), log.mock.calls.map(c => c.arguments)]), /Private provider detail/);
 });
 
+test('comma-splice practice uses the verified passage and only one correct punctuation mark', async () => {
+	replies.push(grade({ ...splice, quote: 'Invented, excerpt.' }, splice));
+	const result = await submitEssay({ sessionId: 'session', essayText: splice.quote + ' ' + essayText });
+	assert.equal(result.ok, true);
+	assert.equal(prompts.length, 1);
+	const rows = writes.find(w => w.table === 'practice_questions')?.body;
+	assert.ok(Array.isArray(rows));
+	assert.equal(rows.length, 1);
+	const [q] = rows;
+	assert.equal(q.category, 'comma_splice');
+	assert.equal(q.question_type, 'multiple_choice');
+	assert.ok(q.prompt.includes(splice.quote));
+	assert.doesNotMatch(q.prompt, /Invented/);
+	assert.match(q.prompt, /one sentence without adding a conjunction/);
+	assert.equal(q.choices[q.correct_choice_index], 'A semicolon');
+	assert.deepEqual([...q.choices].sort(), ['A hyphen', 'A period', 'A semicolon', 'An apostrophe']);
+});
+
+test('a mixed essay keeps one local comma-splice exercise and requests only other categories', async () => {
+	replies.push({ results: [
+		{ category: splice.category, questions: [mcq] },
+		{ category: valid.category, questions: [mcq] }
+	] });
+	const questions = await runStage2Questions(splice.quote + ' ' + essayText, [splice, valid, splice]);
+	assert.equal(prompts.length, 1);
+	assert.doesNotMatch(prompts[0], /Category: comma_splice/);
+	assert.deepEqual(questions.map(q => q.category).sort(), ['comma_splice', 'run_on_sentence']);
+});
+
 test('practice rejects blank, repeated and incomplete choices while keeping a valid question', async () => {
 	replies.push({ results: [{ category: valid.category, questions: [
 		{ ...mcq, choices: ['Comma', 'Period', 'Hyphen', '   '] },
@@ -178,7 +208,8 @@ test('practice filters unrequested categories, bad answer indices and wrong ques
 	assert.deepEqual(questions.map((q) => q.question_type), ['multiple_choice', 'short_response']);
 });
 
-test('persistently unusable practice fails before any mistakes are saved', async () => {
+test('persistently unusable practice fails before any mistakes are saved', async (t) => {
+	t.mock.method(console, 'error', () => {});
 	replies.push(grade(valid), { results: [] }, { results: [] });
 	const result = await submitEssay({ sessionId: 'session', essayText });
 	assert.equal(result.ok, false);
@@ -199,14 +230,14 @@ test('multiple choice is graded locally, while short responses use the grading n
 });
 
 test('class queries use the summary and omit internal identifiers', async () => {
-	replies.push({ answer: 'One comma splice.' });
+	replies.push({ answer: 'One run-on sentence.' });
 	const result = await runClassQuery({
 		classId: 'private-id', totalSubmissions: 1, gradedSubmissions: 1, totalMistakes: 1,
-		categoryFrequency: [{ category: valid.category, label: 'Comma splice', count: 1, studentCount: 1 }],
+		categoryFrequency: [{ category: valid.category, label: 'Run-on sentence', count: 1, studentCount: 1 }],
 		topExcerpts: [{ ...valid, occurrences: 1 }],
 		students: [{ label: 'Student 1', submissionId: 'private-id', status: 'graded', mistakeCount: 1, topCategories: [valid.category] }]
 	}, 'What should we review?');
-	assert.equal(result, 'One comma splice.');
+	assert.equal(result, 'One run-on sentence.');
 	assert.ok(prompts[0].includes(excerpt));
 	assert.doesNotMatch(prompts[0], /private-id/);
 });

@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import {
 	GRAMMAR_CATEGORIES,
 	type MistakeCategory,
@@ -48,6 +49,22 @@ function groupMistakesByCategory(
 	return groups;
 }
 
+// A period and a semicolon can both fix the same splice. Constrain the edit
+// and the options together so a single-answer exercise has one valid key.
+function commaSpliceQuestion(quote: string): QuestionDraft {
+	const choices = ['A period', 'An apostrophe', 'A hyphen'];
+	const correctIndex = randomInt(choices.length + 1);
+	choices.splice(correctIndex, 0, 'A semicolon');
+	return {
+		category: 'comma_splice',
+		question_type: 'multiple_choice',
+		prompt: `Review “${quote}” Which mark can join two related independent clauses in one sentence without adding a conjunction?`,
+		choices,
+		correct_choice_index: correctIndex,
+		model_answer_notes: null
+	};
+}
+
 const SYSTEM_PROMPT = `You generate personalized practice questions for a student based on mistakes found in their essay.
 
 You will be given one or more mistake categories, each with the category's required question_type and the specific mistakes (with quoted excerpts from the student's own essay) found in that category.
@@ -64,7 +81,7 @@ Respond with ONLY a JSON object in this exact shape, no other text:
 {
   "results": [
     {
-      "category": "comma_splice",
+      "category": "run_on_sentence",
       "questions": [
         { "question_type": "multiple_choice", "prompt": "string", "choices": ["A", "B", "C", "D"], "correct_choice_index": 2 }
       ]
@@ -199,6 +216,10 @@ export async function runStage2Questions(
 	}
 
 	const groups = groupMistakesByCategory(mistakes);
+	const splice = groups.get('comma_splice')?.[0];
+	const localQuestions = splice ? [commaSpliceQuestion(splice.quote)] : [];
+	groups.delete('comma_splice');
+	if (groups.size === 0) return localQuestions;
 
 	const result = await callGroqForJson({
 		stage: 'stage2',
@@ -226,5 +247,5 @@ export async function runStage2Questions(
 		throw new InvalidModelOutputError('Groq returned no usable practice questions', 'stage2');
 	}
 
-	return drafts;
+	return [...localQuestions, ...drafts];
 }
