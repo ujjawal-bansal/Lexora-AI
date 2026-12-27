@@ -5,7 +5,8 @@ import { MISTAKE_CATEGORIES, type MistakeCategory } from '@/lib/types/db';
 
 export const Stage1MistakeSchema = z.object({
 	category: z.string(),
-	quote: z.string().min(1),
+	// Treat an unusable quote as blank so Stage 1 can skip just this mistake.
+	quote: z.string().catch(''),
 	explanation: z.string().min(1)
 });
 
@@ -17,7 +18,7 @@ export const Stage1ResultSchema = z.object({
 export type Stage1Result = z.infer<typeof Stage1ResultSchema>;
 export type Stage1Mistake = z.infer<typeof Stage1MistakeSchema>;
 
-// A mistake after dropping invalid/hallucinated categories (see lib/server/ai/pipeline.ts).
+// Stage 1 has verified the category and matched the excerpt against the submitted essay.
 export type ValidatedMistake = {
 	category: MistakeCategory;
 	quote: string;

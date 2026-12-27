@@ -117,7 +117,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
 
 			<header className={styles.masthead}>
 				<p className={styles.eyebrow}>Your feedback</p>
-				<h1>{hasMistakes ? "Here's what to work on" : 'Clean writing'}</h1>
+				<h1>{hasMistakes ? "Here's what to work on" : 'Essay review'}</h1>
 			</header>
 
 			<blockquote className={styles.overallFeedback}>{submission.overall_feedback}</blockquote>
@@ -127,8 +127,8 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
 					<div className={styles.emptyIcon} aria-hidden="true">
 						✓
 					</div>
-					<h2>No major issues found</h2>
-					<p>This essay reads cleanly. Nothing significant to flag.</p>
+					<h2>No passages to review</h2>
+					<p>Only issues with an exact quote from your essay appear here.</p>
 				</section>
 			) : (
 				<div className={styles.mistakeGroups}>
@@ -146,14 +146,14 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
 				</div>
 			)}
 
-			<Link href={`/submissions/${submission.id}/practice`} className={styles.practiceCta}>
-				<span className={styles.ctaLabel}>
-					{hasMistakes ? 'Practice these categories' : 'Try practice questions'}
-				</span>
-				<span className={styles.ctaArrow} aria-hidden="true">
-					→
-				</span>
-			</Link>
+			{hasMistakes && (
+				<Link href={`/submissions/${submission.id}/practice`} className={styles.practiceCta}>
+					<span className={styles.ctaLabel}>Practice these categories</span>
+					<span className={styles.ctaArrow} aria-hidden="true">
+						→
+					</span>
+				</Link>
+			)}
 		</main>
 	);
 }

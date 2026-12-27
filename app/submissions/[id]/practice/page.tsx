@@ -148,7 +148,7 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
 					<h2>Nothing to practice</h2>
 					<p>
 						{mistakeCount === 0
-							? "No mistakes were found in your essay, so there's nothing to practice."
+							? 'Practice questions need an issue with an exact quote from your essay.'
 							: "Practice questions couldn't be generated for this submission."}
 					</p>
 					<Link href="/" className={styles.emptyCta}>

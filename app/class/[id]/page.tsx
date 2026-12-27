@@ -61,10 +61,7 @@ export default async function ClassDashboardPage({ params }: PageProps) {
 						✓
 					</div>
 					<h2>No mistake patterns yet</h2>
-					<p>
-						Either grading is still in progress, or this class wrote cleanly across the
-						board.
-					</p>
+					<p>Patterns appear when feedback includes issues with exact quotes from the essays.</p>
 				</section>
 			) : (
 				<>
