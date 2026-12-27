@@ -6,22 +6,22 @@ import {
 	runStage3GradeAnswer
 } from '@/lib/server/ai/stage3-grade-answer';
 import { createSupabaseServerClient } from '@/lib/server/db/client';
-import { getPracticeQuestionById } from '@/lib/server/db/queries';
+import { getPracticeQuestionForSession } from '@/lib/server/db/queries';
 import { getSessionId } from '@/lib/session';
 import type { AnswerState } from './answer-state';
 
 async function persistAnswer(args: {
+	sessionId: string;
 	questionId: string;
 	answerText: string;
 	isCorrect: boolean;
 	feedback: string | null;
 }): Promise<boolean> {
-	const sessionId = await getSessionId();
 	const supabase = createSupabaseServerClient();
 
 	const { error } = await supabase.from('practice_answers').insert({
 		practice_question_id: args.questionId,
-		session_id: sessionId,
+		session_id: args.sessionId,
 		answer_text: args.answerText,
 		is_correct: args.isCorrect,
 		feedback: args.feedback
@@ -40,17 +40,23 @@ export async function answerMultipleChoiceAction(
 	formData: FormData
 ): Promise<AnswerState> {
 	const questionId = String(formData.get('questionId') ?? '');
-	const selectedIndex = Number(formData.get('selectedIndex'));
+	const choice = formData.get('selectedIndex');
 
-	if (!questionId || Number.isNaN(selectedIndex)) {
+	if (!questionId || typeof choice !== 'string' || !/^\d+$/.test(choice)) {
 		return { status: 'error', message: 'Invalid submission.' };
 	}
 
-	const question = await getPracticeQuestionById(questionId);
-	if (!question || question.correct_choice_index === null || !question.choices) {
+	const sessionId = await getSessionId();
+	const question = await getPracticeQuestionForSession(questionId, sessionId);
+	if (
+		question?.question_type !== 'multiple_choice' ||
+		question.correct_choice_index === null ||
+		!question.choices
+	) {
 		return { status: 'error', message: 'Invalid submission.' };
 	}
 
+	const selectedIndex = Number(choice);
 	const answerText = question.choices[selectedIndex];
 	if (answerText === undefined) {
 		return { status: 'error', message: 'Invalid submission.' };
@@ -58,7 +64,13 @@ export async function answerMultipleChoiceAction(
 
 	const { isCorrect } = gradeMultipleChoiceAnswer(question.correct_choice_index, selectedIndex);
 
-	const saved = await persistAnswer({ questionId, answerText, isCorrect, feedback: null });
+	const saved = await persistAnswer({
+		sessionId,
+		questionId,
+		answerText,
+		isCorrect,
+		feedback: null
+	});
 	if (!saved) {
 		return { status: 'error', message: 'Could not save your answer. Please try again.' };
 	}
@@ -88,8 +100,9 @@ export async function answerShortResponseAction(
 		return { status: 'error', message: 'Please write an answer before submitting.' };
 	}
 
-	const question = await getPracticeQuestionById(questionId);
-	if (!question) {
+	const sessionId = await getSessionId();
+	const question = await getPracticeQuestionForSession(questionId, sessionId);
+	if (question?.question_type !== 'short_response' || !question.model_answer_notes) {
 		return { status: 'error', message: 'Invalid submission.' };
 	}
 
@@ -97,7 +110,7 @@ export async function answerShortResponseAction(
 	try {
 		gradeResult = await runStage3GradeAnswer({
 			prompt: question.prompt,
-			modelAnswerNotes: question.model_answer_notes ?? '',
+			modelAnswerNotes: question.model_answer_notes,
 			answerText
 		});
 	} catch (err) {
@@ -109,6 +122,7 @@ export async function answerShortResponseAction(
 	}
 
 	const saved = await persistAnswer({
+		sessionId,
 		questionId,
 		answerText,
 		isCorrect: gradeResult.isCorrect,
