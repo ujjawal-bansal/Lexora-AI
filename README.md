@@ -28,7 +28,7 @@ Run `npm test` for automated tests, `npm run check` for TypeScript and `npm run 
 | Stage | When it runs | Result |
 | --- | --- | --- |
 | [1. Feedback](lib/server/ai/stage1-grade.ts) | For each valid essay | Overall feedback and categorized mistakes with excerpts |
-| [2. Practice](lib/server/ai/stage2-questions.ts) | When at least one mistake survives validation | A batched request for one or two questions per category |
+| [2. Practice](lib/server/ai/stage2-questions.ts) | When at least one mistake survives validation | One local exercise for comma splices and a batched AI request for other categories present |
 | [3. Answers](app/submissions/[id]/practice/actions.ts) | When a student answers | The server checks multiple choice against the stored key and asks Groq to review short responses. |
 | [4. Class queries](lib/server/ai/stage4-class-query.ts) | When a teacher asks a question | A response based on aggregated counts, example excerpts and student summaries |
 
@@ -36,7 +36,7 @@ Run `npm test` for automated tests, `npm run check` for TypeScript and `npm run 
 
 ### How feedback becomes practice
 
-The app maps [eight mistake categories](lib/types/db.ts) to question types. Grammar issues lead to multiple choice. Structure and argument issues lead to short responses. For example, three comma splices form a single group in the practice prompt.
+The app maps [eight mistake categories](lib/types/db.ts) to question types. Grammar issues lead to multiple choice. Structure and argument issues lead to short responses. A period and a semicolon can both fix a comma splice. To avoid grading two valid fixes against a single answer key, the app asks which mark keeps both clauses in one sentence without a conjunction. It uses the first verified comma-splice excerpt and shuffles the correct answer into the options locally.
 
 [Zod schemas](lib/server/ai/schemas.ts) validate the response structure. Stage 1 keeps a mistake only if its category is recognized and its nonblank quote appears verbatim in the submitted essay. Capitalization, punctuation and whitespace must match. Only these mistakes reach practice generation and storage. If none qualify, students still receive overall feedback and the app skips the practice request.
 
