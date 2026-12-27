@@ -28,7 +28,7 @@ Run `npm test` for automated tests, `npm run check` for TypeScript and `npm run 
 | Stage | When it runs | Result |
 | --- | --- | --- |
 | [1. Feedback](lib/server/ai/stage1-grade.ts) | For each valid essay | Overall feedback and categorized mistakes with excerpts |
-| [2. Practice](lib/server/ai/stage2-questions.ts) | When at least one mistake survives validation | A single batched request for one or two questions per category |
+| [2. Practice](lib/server/ai/stage2-questions.ts) | When at least one mistake survives validation | A batched request for one or two questions per category |
 | [3. Answers](app/submissions/[id]/practice/actions.ts) | When a student answers | The server checks multiple choice against the stored key and asks Groq to review short responses. |
 | [4. Class queries](lib/server/ai/stage4-class-query.ts) | When a teacher asks a question | A response based on aggregated counts, example excerpts and student summaries |
 
@@ -40,7 +40,9 @@ The app maps [eight mistake categories](lib/types/db.ts) to question types. Gram
 
 [Zod schemas](lib/server/ai/schemas.ts) validate the response structure. Stage 1 keeps a mistake only if its category is recognized and its nonblank quote appears verbatim in the submitted essay. Capitalization, punctuation and whitespace must match. Only these mistakes reach practice generation and storage. If none qualify, students still receive overall feedback and the app skips the practice request.
 
-An exact match confirms the source of the quote. Students should still check the explanation against their writing. Stage 2 filters invalid questions and rejects an entirely unusable question set.
+An exact match confirms the source of the quote. Stage 2 checks that multiple-choice questions have four distinct, nonblank choices and a valid answer index. Students should still review the explanations and answer keys for accuracy.
+
+If Groq produces unusable JSON in Stage 1 or 2, or every practice question fails validation, the pipeline retries just that stage once. It never repeats the submission insert. A second failure marks the essay as failed. Dropping an unmatched quote is a normal result and does not trigger a retry.
 
 ### Persistence and sessions
 

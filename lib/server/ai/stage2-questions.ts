@@ -3,7 +3,7 @@ import {
 	type MistakeCategory,
 	type QuestionType
 } from '@/lib/types/db';
-import { callGroqForJson, PipelineStageError } from './client';
+import { callGroqForJson, InvalidModelOutputError } from './client';
 import { Stage2QuestionSchema, Stage2RawResultSchema } from './schemas';
 import type { ValidatedMistake } from './schemas';
 
@@ -56,7 +56,8 @@ Rules:
 - Generate 1-2 questions per category provided.
 - A category's question_type is fixed and given to you — do not change it. If question_type is "multiple_choice", produce exactly that shape (with "choices" and "correct_choice_index"); if "short_response", produce that shape (with "model_answer_notes" describing what a correct answer should contain).
 - Reference the student's actual essay content where natural (e.g. quote their own sentence in a "fix this" question) so questions feel personalized, not generic.
-- multiple_choice: provide exactly 4 choices, with correct_choice_index as a 0-based index into the choices array.
+- multiple_choice: give 4 distinct choices with exactly one correct answer. Use a 0-based correct_choice_index. Check every distractor against the prompt before answering.
+- Ask for one specific edit while preserving the original meaning. If several punctuation fixes work, specify which technique to use in the prompt. Never offer several equally valid fixes.
 - short_response: model_answer_notes should describe what a correct answer needs to contain, for later grading — it is never shown to the student.
 
 Respond with ONLY a JSON object in this exact shape, no other text:
@@ -95,7 +96,7 @@ function buildUserPrompt(
 function toQuestionDraft(category: MistakeCategory, rawQuestion: unknown): QuestionDraft | null {
 	const parsed = Stage2QuestionSchema.safeParse(rawQuestion);
 	if (!parsed.success) {
-		console.warn('[stage2] dropping invalid question payload:', parsed.error.issues);
+		console.warn('[stage2] dropping an invalid practice question');
 		return null;
 	}
 
@@ -183,7 +184,7 @@ function normalizeCategoryResults(results: unknown[]): Stage2NormalizedCategory[
 			continue;
 		}
 
-		console.warn('[stage2] dropping unrecognized category result entry:', entry);
+		console.warn('[stage2] dropping an unrecognized category result');
 	}
 
 	return normalized;
@@ -211,7 +212,7 @@ export async function runStage2Questions(
 	const drafts: QuestionDraft[] = [];
 	for (const categoryResult of normalizedResults) {
 		if (!groups.has(categoryResult.category as MistakeCategory)) {
-			console.warn(`[stage2] dropping questions for unrequested category: ${categoryResult.category}`);
+			console.warn('[stage2] dropping questions for an unrequested category');
 			continue;
 		}
 		const category = categoryResult.category as MistakeCategory;
@@ -222,7 +223,7 @@ export async function runStage2Questions(
 	}
 
 	if (drafts.length === 0) {
-		throw new PipelineStageError('Groq response did not contain valid practice questions (stage2)', 'stage2');
+		throw new InvalidModelOutputError('Groq returned no usable practice questions', 'stage2');
 	}
 
 	return drafts;

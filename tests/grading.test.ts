@@ -35,7 +35,9 @@ mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: Re
 	const body = await request.json();
 	if (url.hostname === 'groq.invalid') {
 		prompts.push(body.messages[1].content);
-		const content = JSON.stringify(replies.shift());
+		const reply = replies.shift();
+		if (reply instanceof Response) return reply;
+		const content = JSON.stringify(reply);
 		return Response.json({ choices: [{ message: { content } }] });
 	}
 	assert.equal(url.hostname, 'db.invalid');
@@ -109,15 +111,60 @@ for (const [scenario, mistakes] of [
 	});
 }
 
-test('an invalid grading envelope still fails the submission', async (t) => {
+test('an invalid grading envelope fails after one retry without duplicating the submission', async (t) => {
 	t.mock.method(console, 'error', () => {});
-	replies.push({ mistakes: [valid] });
+	replies.push({ mistakes: [valid] }, { mistakes: [valid] });
 	const result = await submitEssay({ sessionId: 'session', essayText });
 	assert.equal(result.ok, false);
-	assert.equal(prompts.length, 1);
+	assert.equal(prompts.length, 2);
+	assert.deepEqual(writes.map(w => w.method), ['POST', 'PATCH']);
 	assert.deepEqual(writes.at(-1)?.body, {
 		status: 'failed', error_message: 'AI service returned an unexpected response. Please try again.'
 	});
+});
+
+test('provider JSON validation failures retry only grading and still require verbatim quotes', async () => {
+	replies.push(
+		Response.json({ error: { code: 'json_validate_failed' } }, { status: 400 }),
+		grade({ ...valid, quote: 'Invented' }, valid),
+		{ results: [{ category: valid.category, questions: [mcq] }] }
+	);
+	const result = await submitEssay({ sessionId: 'session', essayText });
+	assert.equal(result.ok, true);
+	assert.equal(prompts.length, 3);
+	assert.equal(prompts[0], prompts[1]);
+	assert.doesNotMatch(prompts[2], /Invented/);
+	assert.deepEqual(writes.map(w => w.table), ['submissions', 'mistakes', 'practice_questions', 'submissions']);
+	assert.deepEqual(writes[1].body, [{ submission_id: 'submission', ...valid }]);
+});
+
+test('authentication errors do not repeat the request or expose provider details', async (t) => {
+	const log = t.mock.method(console, 'error', () => {});
+	replies.push(Response.json({ error: { message: 'Private provider detail' } }, { status: 401 }));
+	const result = await submitEssay({ sessionId: 'session', essayText });
+	assert.equal(result.ok, false);
+	assert.equal(prompts.length, 1);
+	assert.doesNotMatch(JSON.stringify([result, writes.at(-1), log.mock.calls.map(c => c.arguments)]), /Private provider detail/);
+});
+
+test('practice rejects blank, repeated and incomplete choices while keeping a valid question', async () => {
+	replies.push({ results: [{ category: valid.category, questions: [
+		{ ...mcq, choices: ['Comma', 'Period', 'Hyphen', '   '] },
+		{ ...mcq, choices: ['Comma', 'Period', 'Hyphen', ' Period '] },
+		{ ...mcq, choices: ['Comma', 'Period'] },
+		mcq
+	] }] });
+	const questions = await runStage2Questions(essayText, [valid]);
+	assert.deepEqual(questions.map(q => q.choices), [mcq.choices]);
+});
+
+test('a bad practice response retries only practice and saves one set of results', async () => {
+	replies.push(grade(valid), { results: [] }, { results: [{ category: valid.category, questions: [mcq] }] });
+	const result = await submitEssay({ sessionId: 'session', essayText });
+	assert.equal(result.ok, true);
+	assert.equal(prompts.length, 3);
+	assert.equal(prompts[1], prompts[2]);
+	assert.deepEqual(writes.map(w => w.table), ['submissions', 'mistakes', 'practice_questions', 'submissions']);
 });
 
 test('practice filters unrequested categories, bad answer indices and wrong question types', async () => {
@@ -131,10 +178,11 @@ test('practice filters unrequested categories, bad answer indices and wrong ques
 	assert.deepEqual(questions.map((q) => q.question_type), ['multiple_choice', 'short_response']);
 });
 
-test('an unusable practice response fails before any mistakes are saved', async () => {
-	replies.push(grade(valid), { results: [] });
+test('persistently unusable practice fails before any mistakes are saved', async () => {
+	replies.push(grade(valid), { results: [] }, { results: [] });
 	const result = await submitEssay({ sessionId: 'session', essayText });
 	assert.equal(result.ok, false);
+	assert.equal(prompts.length, 3);
 	assert.deepEqual(writes.map((w) => w.table), ['submissions', 'submissions']);
 });
 

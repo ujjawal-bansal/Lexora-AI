@@ -1,7 +1,7 @@
 import { createSupabaseServerClient } from '@/lib/server/db/client';
 import { runStage1Grade } from './stage1-grade';
 import { runStage2Questions } from './stage2-questions';
-import { PipelineStageError } from './client';
+import { InvalidModelOutputError, PipelineStageError } from './client';
 import { validateEssayText } from './validate-essay';
 
 export type SubmitEssayResult =
@@ -29,6 +29,18 @@ function getSubmissionClient() {
 		return createSupabaseServerClient();
 	} catch {
 		return null;
+	}
+}
+
+// Retry only the failed generation. Neither the initial submission insert nor
+// any completed stage should run twice.
+async function generateWithOneRetry<T>(generate: () => Promise<T>): Promise<T> {
+	try {
+		return await generate();
+	} catch (err) {
+		if (!(err instanceof InvalidModelOutputError)) throw err;
+		console.warn(`[${err.stage}] retrying once: ${err.message}`);
+		return generate();
 	}
 }
 
@@ -68,8 +80,8 @@ export async function submitEssay(args: {
 	}
 
 	try {
-		const { overallFeedback, mistakes } = await runStage1Grade(args.essayText);
-		const questionDrafts = await runStage2Questions(args.essayText, mistakes);
+		const { overallFeedback, mistakes } = await generateWithOneRetry(() => runStage1Grade(args.essayText));
+		const questionDrafts = await generateWithOneRetry(() => runStage2Questions(args.essayText, mistakes));
 
 		if (mistakes.length > 0) {
 			const { error: mistakesError } = await supabase.from('mistakes').insert(
@@ -126,6 +138,9 @@ export async function submitEssay(args: {
 
 function toUserFacingErrorMessage(err: unknown): string {
 	if (err instanceof PipelineStageError) {
+		if (err instanceof InvalidModelOutputError) {
+			console.error(`[${err.stage}] invalid response after retry: ${err.message}`);
+		}
 		const message = err.message.toLowerCase();
 		if (message.includes('timed out')) {
 			return 'AI service timed out. Please try again.';

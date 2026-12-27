@@ -12,6 +12,7 @@ For each mistake you find, quote the EXACT excerpt from the essay where it occur
 
 The "category" field for each mistake MUST be exactly one of these 8 values: ${MISTAKE_CATEGORIES.join(', ')}.
 
+Check the surrounding context before flagging an issue. A writer can describe a past observation and draw a present-day conclusion, or acknowledge a limitation without making an unsupported claim.
 If the essay is well-written with no significant issues, return an empty mistakes array — that is a valid and good outcome, not a failure.
 
 Respond with ONLY a JSON object in this exact shape, no other text:
