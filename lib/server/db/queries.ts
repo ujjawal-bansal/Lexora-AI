@@ -58,8 +58,9 @@ export async function getPracticeAnswersForSession(
 	return data ?? [];
 }
 
-export async function getPracticeQuestionById(
-	questionId: string
+export async function getPracticeQuestionForSession(
+	questionId: string,
+	sessionId: string
 ): Promise<PracticeQuestion | null> {
 	const supabase = createSupabaseServerClient();
 	const { data } = await supabase
@@ -68,7 +69,9 @@ export async function getPracticeQuestionById(
 		.eq('id', questionId)
 		.maybeSingle();
 
-	return data;
+	if (!data) return null;
+	const submission = await getSubmissionForSession(data.submission_id, sessionId);
+	return submission?.status === 'graded' ? data : null;
 }
 
 /**

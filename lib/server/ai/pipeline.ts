@@ -10,8 +10,8 @@ export type SubmitEssayResult =
 
 /**
  * Runs Stage 1 (grade + extract mistakes) then Stage 2 (generate practice questions),
- * and persists the full result in one go. If either Groq call fails, the submission is
- * marked 'failed' with an error_message instead of partially persisting mistakes/questions.
+ * then writes mistakes, questions and the final status separately. If grading or
+ * persistence fails, try to mark the submission as failed. Earlier writes can remain.
  */
 export async function submitEssay(args: {
 	sessionId: string;
@@ -134,6 +134,14 @@ export async function submitClassBatch(args: {
 	}
 	if (args.essays.length > 10) {
 		return { ok: false, errorMessage: 'Class mode supports up to 10 essays at a time.' };
+	}
+
+	// A validation failure has no submission row and would disappear from the dashboard.
+	for (const [index, essay] of args.essays.entries()) {
+		const validation = validateEssayText(essay);
+		if (!validation.ok) {
+			return { ok: false, errorMessage: `Essay ${index + 1}: ${validation.message}` };
+		}
 	}
 
 	const supabase = createSupabaseServerClient();

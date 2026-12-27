@@ -3,19 +3,14 @@
 import { useActionState, useEffect, useState } from 'react';
 import { submitClassBatchAction } from '@/app/class/actions';
 import { initialClassFormState } from '@/app/class/class-form-state';
+import { countWords, MAX_WORD_COUNT, MIN_WORD_COUNT } from '@/lib/essay';
 import styles from './ClassComposer.module.css';
 
 const MIN_ESSAYS = 2;
 const MAX_ESSAYS = 10;
-const MIN_WORDS = 50;
 const PHASE_SWITCH_MS = 4500;
 
 type EssaySlot = { id: number; text: string };
-
-function countWords(text: string): number {
-	const trimmed = text.trim();
-	return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
-}
 
 export default function ClassComposer() {
 	const [state, formAction, isPending] = useActionState(
@@ -42,7 +37,10 @@ export default function ClassComposer() {
 		return () => clearTimeout(timer);
 	}, [isPending]);
 
-	const validEssayCount = essays.filter((essay) => countWords(essay.text) >= MIN_WORDS).length;
+	const validEssayCount = essays.filter((essay) => {
+		const words = countWords(essay.text);
+		return words >= MIN_WORD_COUNT && words <= MAX_WORD_COUNT;
+	}).length;
 	const filledEssayCount = essays.filter((essay) => essay.text.trim().length > 0).length;
 	const canSubmit =
 		validEssayCount >= MIN_ESSAYS && validEssayCount === filledEssayCount && !isPending;
@@ -94,7 +92,8 @@ export default function ClassComposer() {
 				<div className={styles.essayList}>
 					{essays.map((essay, i) => {
 						const words = countWords(essay.text);
-						const isTooShort = words > 0 && words < MIN_WORDS;
+						const isTooShort = words > 0 && words < MIN_WORD_COUNT;
+						const isTooLong = words > MAX_WORD_COUNT;
 
 						return (
 							<div className={styles.essayBlock} key={essay.id}>
@@ -102,12 +101,15 @@ export default function ClassComposer() {
 									<span className={styles.essayLabel}>Student {i + 1}</span>
 									<span
 										className={`${styles.essayWordcount} ${
-											isTooShort ? styles.warn : ''
+											isTooShort || isTooLong ? styles.warn : ''
 										}`}
 									>
 										{words} word{words !== 1 ? 's' : ''}
 										{isTooShort && (
-											<span className={styles.warnText}> — needs {MIN_WORDS}+</span>
+											<span className={styles.warnText}> — needs {MIN_WORD_COUNT}+</span>
+										)}
+										{isTooLong && (
+											<span className={styles.warnText}> — limit {MAX_WORD_COUNT} words</span>
 										)}
 									</span>
 									{essays.length > MIN_ESSAYS && (
@@ -152,7 +154,7 @@ export default function ClassComposer() {
 						{validEssayCount} of {essays.length} ready
 					</span>
 					<button type="submit" className={styles.submitBtn} disabled={!canSubmit}>
-						{isPending ? 'Working…' : `Grade ${essays.length} essays →`}
+						{isPending ? 'Working…' : `Grade ${Math.max(filledEssayCount, MIN_ESSAYS)} essays →`}
 					</button>
 				</div>
 
@@ -172,7 +174,7 @@ export default function ClassComposer() {
 							<div className={styles.loadingText}>
 								<p className={styles.loadingPhase}>
 									{loadingPhase === 'grading'
-										? `Grading ${essays.length} essays in parallel…`
+										? `Grading ${filledEssayCount} essays in parallel…`
 										: 'Aggregating class patterns…'}
 								</p>
 								<p className={styles.loadingSub}>

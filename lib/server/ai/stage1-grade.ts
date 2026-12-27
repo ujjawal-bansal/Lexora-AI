@@ -36,11 +36,13 @@ export async function runStage1Grade(essayText: string): Promise<{
 	const mistakes: ValidatedMistake[] = [];
 	for (const mistake of result.mistakes) {
 		if (!isValidMistakeCategory(mistake.category)) {
-			console.warn(`[stage1] dropping mistake with invalid category: ${mistake.category}`);
+			console.warn('[stage1] dropping mistake with invalid category');
 			continue;
 		}
-		if (!essayText.includes(mistake.quote)) {
-			console.warn(`[stage1] quote not found verbatim in essay, keeping anyway: ${mistake.quote}`);
+		// Use trim only to reject blank excerpts. Match the original text exactly.
+		if (!mistake.quote.trim() || !essayText.includes(mistake.quote)) {
+			console.warn('[stage1] dropping mistake without a verbatim essay excerpt');
+			continue;
 		}
 		mistakes.push({
 			category: mistake.category,

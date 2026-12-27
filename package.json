@@ -7,7 +7,8 @@
 		"build": "next build",
 		"start": "next start",
 		"check": "tsc --noEmit",
-		"db:seed": "tsx supabase/seed/seed.ts"
+		"db:seed": "node --import tsx supabase/seed/seed.ts",
+		"test": "node --conditions=react-server --import tsx --test tests/*.test.ts"
 	},
 	"dependencies": {
 		"@fontsource-variable/fraunces": "^5.2.9",
@@ -27,5 +28,10 @@
 		"dotenv": "^17.4.2",
 		"tsx": "^4.22.4",
 		"typescript": "^5.7.3"
+	},
+	"overrides": {
+		"next": {
+			"postcss": "^8.5.23"
+		}
 	}
 }

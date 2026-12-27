@@ -19,7 +19,7 @@ const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 // Fixed UUID so seeded data is reachable via a known session_id cookie during local dev.
-const DEV_SESSION_ID = '00000000-0000-0000-0000-000000000001';
+const DEV_SESSION_ID = '00000000-0000-4000-8000-000000000001';
 
 const ESSAY_WITH_MISTAKES = `Many people believes that social media have changed the way teenagers communicate today. In the past, friends would talk on the phone for hours, now they just text or send pictures that disappear in seconds. This essay will discuss why this matters.
 
@@ -230,7 +230,7 @@ async function main() {
 	await insertQuestions(submission1.id, QUESTIONS_FOR_ESSAY_1);
 	console.log(`Seeded graded submission with mistakes: ${submission1.id}`);
 
-	// 2. Clean essay, well-written, zero mistakes -- exercises the "no major issues found" empty state.
+	// 2. Clean essay, well-written, zero mistakes -- exercises the empty state.
 	const submission2 = await insertSubmission({
 		essay_text: ESSAY_CLEAN,
 		overall_feedback:

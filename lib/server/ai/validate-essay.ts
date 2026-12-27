@@ -1,11 +1,6 @@
-const MIN_WORD_COUNT = 50;
-const MAX_WORD_COUNT = 5000;
+import { countWords, MAX_WORD_COUNT, MIN_WORD_COUNT } from '@/lib/essay';
 
 export type EssayValidationResult = { ok: true } | { ok: false; message: string };
-
-function countWords(text: string): number {
-	return text.trim().split(/\s+/).filter(Boolean).length;
-}
 
 export function validateEssayText(text: string): EssayValidationResult {
 	const trimmed = text.trim();

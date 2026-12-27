@@ -8,7 +8,7 @@ Built with Next.js 15 (App Router), React 19, TypeScript, Supabase Postgres, Gro
 
 ## Run locally
 
-Use Node.js with npm, a Groq API key and a Supabase project for development.
+Use Node.js 22 or newer with npm, a Groq API key and a Supabase project for development.
 
 1. Install dependencies and copy the environment template.
 
@@ -21,7 +21,7 @@ Use Node.js with npm, a Groq API key and a Supabase project for development.
 3. Set `GROQ_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`. Keep these values server-side. The [database client](lib/server/db/client.ts) falls back to `SUPABASE_ANON_KEY` only if the service role variable is absent. An empty string does not trigger that fallback.
 4. Run `npm run dev` and open [localhost:3000](http://localhost:3000). Try a fictional essay of **50–5,000 words**. For a class batch, open [the class page](http://localhost:3000/class).
 
-Run `npm run check` for TypeScript and `npm run build` for a production build. The [Groq client](lib/server/ai/client.ts) defaults to `openai/gpt-oss-20b` and supports a `GROQ_MODEL` override.
+Run `npm test` for automated tests, `npm run check` for TypeScript and `npm run build` for a production build. The tests simulate Groq and Supabase responses and need no credentials. The [Groq client](lib/server/ai/client.ts) defaults to `openai/gpt-oss-20b` and supports a `GROQ_MODEL` override.
 
 ## Pipeline
 
@@ -38,7 +38,9 @@ Run `npm run check` for TypeScript and `npm run build` for a production build. T
 
 The app maps [eight mistake categories](lib/types/db.ts) to question types. Grammar issues lead to multiple choice. Structure and argument issues lead to short responses. For example, three comma splices form a single group in the practice prompt.
 
-[Zod schemas](lib/server/ai/schemas.ts) validate the response structure. Stage 1 drops unknown categories but keeps non-verbatim excerpts with a warning. Stage 2 filters invalid questions and rejects an entirely unusable question set. Students should compare feedback with the original essay.
+[Zod schemas](lib/server/ai/schemas.ts) validate the response structure. Stage 1 keeps a mistake only if its category is recognized and its nonblank quote appears verbatim in the submitted essay. Capitalization, punctuation and whitespace must match. Only these mistakes reach practice generation and storage. If none qualify, students still receive overall feedback and the app skips the practice request.
+
+An exact match confirms the source of the quote. Students should still check the explanation against their writing. Stage 2 filters invalid questions and rejects an entirely unusable question set.
 
 ### Persistence and sessions
 

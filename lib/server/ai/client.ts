@@ -122,13 +122,13 @@ export async function callGroqForJson<Schema extends z.ZodTypeAny>(args: {
 	try {
 		parsedJson = JSON.parse(rawContent);
 	} catch (err) {
-		console.error(`[${stage}] failed to parse Groq response as JSON:`, rawContent);
+		console.error(`[${stage}] failed to parse Groq response as JSON`);
 		throw new PipelineStageError(`Groq returned malformed JSON (${stage})`, stage, err);
 	}
 
 	const result = schema.safeParse(parsedJson);
 	if (!result.success) {
-		console.error(`[${stage}] Groq response failed schema validation:`, rawContent, result.error);
+		console.error(`[${stage}] Groq response failed schema validation`);
 		throw new PipelineStageError(`Groq response did not match expected schema (${stage})`, stage, result.error);
 	}
 
