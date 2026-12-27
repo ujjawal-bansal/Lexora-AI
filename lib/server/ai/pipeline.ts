@@ -8,6 +8,30 @@ export type SubmitEssayResult =
 	| { ok: true; submissionId: string }
 	| { ok: false; submissionId: string | null; errorMessage: string };
 
+// Keep database diagnostics server-side. Never log the submitted text or raw error payload.
+function storageFailure(operation: string, status?: number, code?: string) {
+	const safeCode = code && /^(?:PGRST[0-9A-Z]{3}|[0-9A-Z]{5})$/.test(code) ? code : undefined;
+	console.error('[storage] Could not start grading', { operation, status, code: safeCode });
+
+	let errorMessage = 'Essay storage is unavailable. Please try again later.';
+	if (status === undefined) {
+		errorMessage = 'Essay storage needs to be configured. Please contact the site owner.';
+	} else if (status === 401 || status === 403) {
+		errorMessage = 'Essay storage did not accept this submission. Please contact the site owner.';
+	} else if (status === 0 || status >= 500) {
+		errorMessage = 'Could not reach essay storage. Please try again later.';
+	}
+	return { ok: false, submissionId: null, errorMessage } as const;
+}
+
+function getSubmissionClient() {
+	try {
+		return createSupabaseServerClient();
+	} catch {
+		return null;
+	}
+}
+
 /**
  * Runs Stage 1 (grade + extract mistakes) then Stage 2 (generate practice questions),
  * then writes mistakes, questions and the final status separately. If grading or
@@ -23,9 +47,10 @@ export async function submitEssay(args: {
 		return { ok: false, submissionId: null, errorMessage: validation.message };
 	}
 
-	const supabase = createSupabaseServerClient();
+	const supabase = getSubmissionClient();
+	if (!supabase) return storageFailure('initialize');
 
-	const { data: submission, error: insertError } = await supabase
+	const { data: submission, error: insertError, status } = await supabase
 		.from('submissions')
 		.insert({
 			session_id: args.sessionId,
@@ -33,13 +58,13 @@ export async function submitEssay(args: {
 			overall_feedback: null,
 			status: 'pending',
 			error_message: null,
-			class_id: args.classId ?? null
+			...(args.classId ? { class_id: args.classId } : {})
 		})
 		.select()
 		.single();
 
 	if (insertError || !submission) {
-		throw new Error(`Failed to create submission: ${insertError?.message}`);
+		return storageFailure('create submission', status, insertError?.code);
 	}
 
 	try {
@@ -144,16 +169,17 @@ export async function submitClassBatch(args: {
 		}
 	}
 
-	const supabase = createSupabaseServerClient();
+	const supabase = getSubmissionClient();
+	if (!supabase) return storageFailure('initialize');
 
-	const { data: classRow, error: classError } = await supabase
+	const { data: classRow, error: classError, status } = await supabase
 		.from('classes')
 		.insert({ session_id: args.sessionId, name: args.className ?? null })
 		.select()
 		.single();
 
 	if (classError || !classRow) {
-		return { ok: false, errorMessage: 'Could not create the class batch. Please try again.' };
+		return storageFailure('create class', status, classError?.code);
 	}
 
 	const submissionResults = await Promise.all(
@@ -161,6 +187,15 @@ export async function submitClassBatch(args: {
 			submitEssay({ sessionId: args.sessionId, essayText, classId: classRow.id })
 		)
 	);
+
+	// Failed grading has a row on the dashboard. Failed initial writes do not.
+	const missing = submissionResults.filter((result) => !result.submissionId).length;
+	if (missing > 0) {
+		return {
+			ok: false,
+			errorMessage: `Essay storage could not save ${missing} of ${args.essays.length} essays. Check your batch before retrying.`
+		};
+	}
 
 	return { ok: true, classId: classRow.id, submissionResults };
 }
