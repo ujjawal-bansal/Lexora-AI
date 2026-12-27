@@ -31,7 +31,7 @@ type GroqErrorShape = {
 	status?: number;
 	name?: string;
 	message?: string;
-	error?: { code?: string; message?: string };
+	error?: { code?: string; message?: string; error?: { code?: string } };
 };
 
 function asGroqError(err: unknown): GroqErrorShape {
@@ -61,6 +61,10 @@ export class PipelineStageError extends Error {
 		this.name = 'PipelineStageError';
 	}
 }
+
+// Only a fresh generation can repair an unusable response. Network errors and
+// rate limits already have their own retry handling in the Groq SDK.
+export class InvalidModelOutputError extends PipelineStageError {}
 
 /**
  * Calls Groq with JSON-object mode, parses the response as JSON, and validates it against
@@ -105,6 +109,12 @@ export async function callGroqForJson<Schema extends z.ZodTypeAny>(args: {
 		}
 		rawContent = completion.choices[0]?.message?.content ?? null;
 	} catch (err) {
+		const { status, error } = asGroqError(err);
+		if (status === 400 && (error?.error?.code ?? error?.code) === 'json_validate_failed') {
+			throw new InvalidModelOutputError('Groq rejected the generated JSON', stage);
+		}
+		// Provider errors can include the essay or a partial generation.
+		console.error(`[${stage}] Groq request failed`, { status });
 		if (isModelNotFoundError(err)) {
 			throw new PipelineStageError('Configured AI model is unavailable.', stage, err);
 		}
@@ -115,21 +125,19 @@ export async function callGroqForJson<Schema extends z.ZodTypeAny>(args: {
 	}
 
 	if (!rawContent) {
-		throw new PipelineStageError(`Groq returned an empty response (${stage})`, stage);
+		throw new InvalidModelOutputError('Groq returned an empty response', stage);
 	}
 
 	let parsedJson: unknown;
 	try {
 		parsedJson = JSON.parse(rawContent);
 	} catch (err) {
-		console.error(`[${stage}] failed to parse Groq response as JSON`);
-		throw new PipelineStageError(`Groq returned malformed JSON (${stage})`, stage, err);
+		throw new InvalidModelOutputError('Groq returned malformed JSON', stage, err);
 	}
 
 	const result = schema.safeParse(parsedJson);
 	if (!result.success) {
-		console.error(`[${stage}] Groq response failed schema validation`);
-		throw new PipelineStageError(`Groq response did not match expected schema (${stage})`, stage, result.error);
+		throw new InvalidModelOutputError('Groq response did not match the schema', stage, result.error);
 	}
 
 	return result.data;

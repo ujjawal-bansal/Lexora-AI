@@ -34,14 +34,15 @@ export function isValidMistakeCategory(value: string): value is MistakeCategory 
 export const Stage2QuestionSchema = z.discriminatedUnion('question_type', [
 	z.object({
 		question_type: z.literal('multiple_choice'),
-		prompt: z.string().min(1),
-		choices: z.array(z.string().min(1)).min(2),
+		prompt: z.string().trim().min(1),
+		choices: z.array(z.string().trim().min(1)).length(4)
+			.refine(choices => new Set(choices).size === choices.length),
 		correct_choice_index: z.number().int().min(0)
 	}),
 	z.object({
 		question_type: z.literal('short_response'),
-		prompt: z.string().min(1),
-		model_answer_notes: z.string().min(1)
+		prompt: z.string().trim().min(1),
+		model_answer_notes: z.string().trim().min(1)
 	})
 ]);
 
